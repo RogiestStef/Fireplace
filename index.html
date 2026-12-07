@@ -13,12 +13,12 @@
 <body>
 <div id="player"></div>
 <script>
-  // Gebruik: https://<jouw-site>/?v=VIDEO_ID      (geluid staat standaard AAN)
-  //          https://<jouw-site>/?v=VIDEO_ID&mute=1  (zonder geluid)
+  // Gebruik: https://<jouw-site>/?v=VIDEO_ID         geluid AAN (als het toestel het toelaat)
+  //          https://<jouw-site>/?v=VIDEO_ID&mute=1  altijd zonder geluid
   var p = new URLSearchParams(location.search);
   var VIDEO_ID = p.get('v') || 'p7JxZ-P0wSg';
   var WANT_SOUND = p.get('mute') !== '1';
-  var player;
+  var player, triedSound = false, soundBlocked = false;
 
   var tag = document.createElement('script');
   tag.src = 'https://www.youtube.com/iframe_api';
@@ -27,28 +27,42 @@
   function onYouTubeIframeAPIReady() {
     player = new YT.Player('player', {
       videoId: VIDEO_ID,
-      playerVars: {
-        autoplay: 1, controls: 0, rel: 0, playsinline: 1,
-        loop: 1, playlist: VIDEO_ID, mute: WANT_SOUND ? 0 : 1
-      },
+      // Altijd gedempt starten: gedempte autoplay wordt overal toegelaten
+      playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, playsinline: 1,
+                    loop: 1, playlist: VIDEO_ID, origin: location.origin },
       events: { onReady: onReady, onStateChange: onState }
     });
   }
 
   function onReady(e) {
-    if (WANT_SOUND) { e.target.unMute(); e.target.setVolume(100); }
+    e.target.mute();
     e.target.playVideo();
-    // Weigert het toestel autoplay met geluid: start dan gedempt en probeer daarna geluid aan te zetten
-    setTimeout(function () {
-      if (player.getPlayerState() !== YT.PlayerState.PLAYING) {
-        player.mute(); player.playVideo();
-        if (WANT_SOUND) setTimeout(function () { player.unMute(); player.setVolume(100); }, 1500);
-      }
-    }, 3000);
   }
 
   function onState(e) {
-    if (e.data === YT.PlayerState.ENDED) { player.seekTo(0); player.playVideo(); }
+    var S = YT.PlayerState;
+
+    // Zodra de video speelt: één keer proberen het geluid aan te zetten
+    if (e.data === S.PLAYING && WANT_SOUND && !triedSound) {
+      triedSound = true;
+      player.unMute();
+      player.setVolume(100);
+      // Pauzeert het toestel de video omdat geluid niet mag? Dan gedempt verder spelen
+      setTimeout(function () {
+        if (player.getPlayerState() !== S.PLAYING) {
+          soundBlocked = true;
+          player.mute();
+          player.playVideo();
+        }
+      }, 1000);
+    }
+
+    // Nooit blijven stilstaan
+    if (e.data === S.PAUSED || e.data === S.CUED) {
+      if (soundBlocked) player.mute();
+      player.playVideo();
+    }
+    if (e.data === S.ENDED) { player.seekTo(0); player.playVideo(); }
   }
 
   // Herlaad elke 6 uur, zodat een vastgelopen speler zichzelf herstelt
