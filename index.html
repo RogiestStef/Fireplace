@@ -18,55 +18,67 @@
   var p = new URLSearchParams(location.search);
   var VIDEO_ID = p.get('v') || 'p7JxZ-P0wSg';
   var WANT_SOUND = p.get('mute') !== '1';
-  var player, triedSound = false, soundBlocked = false;
-
+  var player, triedSound = false, soundBlocked = false, lastKick = 0;
+ 
   var tag = document.createElement('script');
   tag.src = 'https://www.youtube.com/iframe_api';
   document.head.appendChild(tag);
-
+ 
   function onYouTubeIframeAPIReady() {
     player = new YT.Player('player', {
       videoId: VIDEO_ID,
-      // Altijd gedempt starten: gedempte autoplay wordt overal toegelaten
-      playerVars: { autoplay: 1, mute: 1, controls: 0, rel: 0, playsinline: 1,
-                    loop: 1, playlist: VIDEO_ID, origin: location.origin },
+      playerVars: {
+        autoplay: 1, mute: 1, controls: 0, rel: 0, playsinline: 1,
+        cc_load_policy: 0, iv_load_policy: 3, disablekb: 1, fs: 0,
+        origin: location.origin
+      },
       events: { onReady: onReady, onStateChange: onState }
     });
   }
-
+ 
+  function captionsOff() {
+    try { player.unloadModule('captions'); player.unloadModule('cc'); } catch (e) {}
+  }
+ 
   function onReady(e) {
     e.target.mute();
     e.target.playVideo();
   }
-
+ 
   function onState(e) {
     var S = YT.PlayerState;
-
-    // Zodra de video speelt: één keer proberen het geluid aan te zetten
-    if (e.data === S.PLAYING && WANT_SOUND && !triedSound) {
-      triedSound = true;
-      player.unMute();
-      player.setVolume(100);
-      // Pauzeert het toestel de video omdat geluid niet mag? Dan gedempt verder spelen
-      setTimeout(function () {
-        if (player.getPlayerState() !== S.PLAYING) {
-          soundBlocked = true;
-          player.mute();
-          player.playVideo();
-        }
-      }, 1000);
+ 
+    if (e.data === S.PLAYING) {
+      captionsOff();
+      // Eén keer proberen geluid aan te zetten
+      if (WANT_SOUND && !triedSound) {
+        triedSound = true;
+        player.unMute();
+        player.setVolume(100);
+        setTimeout(function () {
+          if (player.getPlayerState() !== S.PLAYING) {
+            soundBlocked = true;
+            player.mute();
+            player.playVideo();
+          }
+        }, 1500);
+      }
     }
-
-    // Nooit blijven stilstaan
-    if (e.data === S.PAUSED || e.data === S.CUED) {
+ 
+    // Einde van de video: opnieuw vanaf het begin, zonder de pagina te herladen
+    if (e.data === S.ENDED) {
+      player.seekTo(0, true);
+      player.playVideo();
+    }
+ 
+    // Gepauzeerd: hooguit om de 5 seconden opnieuw starten (geen lus)
+    if (e.data === S.PAUSED && Date.now() - lastKick > 5000) {
+      lastKick = Date.now();
       if (soundBlocked) player.mute();
       player.playVideo();
     }
-    if (e.data === S.ENDED) { player.seekTo(0); player.playVideo(); }
   }
-
-  // Herlaad elke 6 uur, zodat een vastgelopen speler zichzelf herstelt
-  setTimeout(function () { location.reload(); }, 6 * 60 * 60 * 1000);
 </script>
 </body>
 </html>
+ 
